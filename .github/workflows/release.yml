@@ -1,0 +1,57 @@
+name: Release a pack
+
+# Started by hand (Actions → "Release a pack" → Run workflow) after a pull
+# request that changes packs/<game>.json was merged.
+on:
+  workflow_dispatch:
+    inputs:
+      game:
+        description: "Game key, the name of the file in packs/ (e.g. gta5)"
+        required: true
+        default: gta5
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download and check the pack
+        env:
+          GAME: ${{ inputs.game }}
+        run: |
+          set -euo pipefail
+          [[ "$GAME" =~ ^[a-z0-9]+$ ]] || { echo "bad game key: $GAME"; exit 1; }
+          python tools/describe.py "packs/$GAME.json" --game "$GAME" > pack.env
+          . ./pack.env
+          mkdir -p out
+          curl --fail --location --silent --show-error --max-filesize 1073741824 -o "out/$GAME.zip" "$PACK_URL"
+          python tools/check.py "out/$GAME.zip" --game "$GAME" --sha256 "$PACK_SHA256"
+          (cd out && sha256sum "$GAME.zip" > SHA256SUMS.txt)
+          cat out/SHA256SUMS.txt
+      - name: Publish the release
+        env:
+          GAME: ${{ inputs.game }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          . ./pack.env
+          tag="$GAME-$(date -u +%Y.%m.%d)"
+          n=2
+          while gh release view "$tag" >/dev/null 2>&1; do
+            tag="$GAME-$(date -u +%Y.%m.%d)-$n"
+            n=$((n + 1))
+          done
+          {
+            echo "Preview pictures for the asset explorer of OpenRAGE: $GAME, $PACK_PICTURES pictures."
+            echo
+            echo "$PACK_NOTES"
+            echo
+            echo "OpenRAGE downloads this pack by itself once the user agrees; there is no need to install it by hand."
+          } > notes.md
+          gh release create "$tag" "out/$GAME.zip" out/SHA256SUMS.txt --title "$GAME $(date -u +%Y-%m-%d)" --notes-file notes.md

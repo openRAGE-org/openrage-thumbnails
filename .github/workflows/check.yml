@@ -1,0 +1,49 @@
+name: Check packs
+
+on:
+  pull_request:
+    paths:
+      - "packs/*.json"
+      - "tools/**"
+      - ".github/workflows/**"
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Scripts compile
+        run: python -m py_compile tools/*.py
+      - name: Check the packs this change touches
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            changed=$(git diff --name-only "$BASE" HEAD -- 'packs/*.json' || true)
+          else
+            changed=$(ls packs/*.json)
+          fi
+          if [ -z "$changed" ]; then
+            echo "No pack changed."
+            exit 0
+          fi
+          for file in $changed; do
+            [ -f "$file" ] || continue
+            game=$(basename "$file" .json)
+            python tools/describe.py "$file" --game "$game" > /tmp/pack.env
+            . /tmp/pack.env
+            echo "::group::$game: $PACK_URL"
+            python tools/check.py "$PACK_URL" --game "$game" --sha256 "$PACK_SHA256"
+            echo "::endgroup::"
+          done
