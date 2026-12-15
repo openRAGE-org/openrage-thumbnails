@@ -296,9 +296,11 @@ def local_pack(game):
 
 def newest_release(game):
     """The release OpenRAGE uses for `game` ({tag, sha256}), or None."""
-    fields = "tagName,isDraft,isPrerelease"
+    fields = "tagName,isDraft,isPrerelease,publishedAt"
     releases = json.loads(run("gh", "release", "list", "-R", REPO, "-L", "100", "--json", fields))
-    for r in releases:
+    # By the day and time of publishing: two releases without a commit between them have the same creation date,
+    # so their order in GitHub's list says nothing.
+    for r in sorted(releases, key=lambda r: r["publishedAt"] or "", reverse=True):
         if r["tagName"].startswith(f"{game}-") and not r["isDraft"] and not r["isPrerelease"]:
             sums = run("gh", "release", "download", r["tagName"], "-R", REPO, "-p", SUMS, "-O", "-")
             entries = (line.split() for line in sums.splitlines())
