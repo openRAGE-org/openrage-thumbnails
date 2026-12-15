@@ -14,7 +14,7 @@ pictures have to be drawn.
 
 Needs OpenRAGE (its program is looked for next to this repository and in PATH,
 or given with --program) set up for the game, Pillow for smaller files, and for
-publishing git and the GitHub CLI `gh`, signed in with write access to the
+publishing the GitHub CLI `gh`, signed in with write access to the
 repository. Of several game folders known to OpenRAGE, --folder chooses one.
 """
 
@@ -312,7 +312,8 @@ def new_tag(game) -> str:
     today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y.%m.%d")
     releases = json.loads(run("gh", "release", "list", "-R", REPO, "-L", "100", "--json", "tagName"))
     taken = {r["tagName"] for r in releases}
-    taken |= {line.split("refs/tags/")[-1] for line in run("git", "ls-remote", "--tags", "origin").splitlines()}
+    refs = json.loads(run("gh", "api", f"repos/{REPO}/git/matching-refs/tags/{game}-"))
+    taken |= {r["ref"].removeprefix("refs/tags/") for r in refs}
     tag, n = f"{game}-{today}", 2
     while tag in taken:
         tag, n = f"{game}-{today}-{n}", n + 1
@@ -320,62 +321,27 @@ def new_tag(game) -> str:
 
 
 class Plan:
-    """What publishing would do; made before anything is changed."""
+    """What publishing would do; made before anything is changed. Only a release is created: no commit, no workflow."""
 
     def __init__(self, game, notes=""):
         found = local_pack(game)
         if found is None:
             raise Failed(f"there is no dist/{game}.zip yet; pack first")
-        self.game, (self.sha256, self.pictures, data) = game, found
+        self.game, self.notes, (self.sha256, self.pictures, data) = game, notes, found
         self.size = len(data)
-        if run("git", "branch", "--show-current").strip() != "main":
-            raise Failed("switch this repository to its main branch first")
-        if run("git", "status", "--porcelain", "--", f"packs/{game}.json").strip():
-            raise Failed(f"packs/{game}.json has changes that are not committed")
-        run("git", "fetch", "-q", "origin", "main")
-        if run("git", "rev-list", "HEAD..origin/main").strip():
-            raise Failed("this repository is behind GitHub; run git pull first")
         old = newest_release(game)
-        # The same pack is out already: only packs/<game>.json may be left to do (after a failed push).
         self.released = old is not None and old["sha256"] == self.sha256
         self.tag = old["tag"] if self.released else new_tag(game)
-        self.describes = self.description(notes)
-        self.file = ROOT / "packs" / f"{game}.json"
-        now = json.loads(self.file.read_text(encoding="utf-8")) if self.file.is_file() else {}
-        if not notes:
-            self.describes["notes"] = now.get("notes", "")
-        self.update = now != self.describes
-        # Commits that only exist here would go out with ours.
-        self.unpushed = run("git", "log", "--format=%h %s", "origin/main..HEAD").splitlines()
-
-    def description(self, notes) -> dict:
-        url = f"https://github.com/{REPO}/releases/download/{self.tag}/{self.game}.zip"
-        return {"url": url, "sha256": self.sha256, "pictures": self.pictures, "notes": notes}
 
     def steps(self) -> list:
-        steps = []
-        if not self.released:
-            size = f"{self.size / 1e6:.1f} MB"
-            steps.append(f"Publish release {self.tag} on {REPO}: {self.pictures} pictures, {size}")
-        if self.update:
-            steps.append(f"Change packs/{self.game}.json to this pack, commit it and push to main")
-        if self.unpushed and steps:
-            steps.append("Push these earlier commits as well: " + "; ".join(self.unpushed))
-        return steps
+        if self.released:
+            return []
+        size = f"{self.size / 1e6:.1f} MB"
+        return [f"Publish release {self.tag} on {REPO}: {self.pictures} pictures, {size}"]
 
     def carry_out(self, log=print):
-        # The release first: the check on GitHub downloads what packs/<game>.json links to.
-        if not self.released:
-            self.release()
-            log(f"Published https://github.com/{REPO}/releases/tag/{self.tag}")
-        if self.update:
-            text = json.dumps(self.describes, indent=2, ensure_ascii=False) + "\n"
-            self.file.write_text(text, encoding="utf-8")
-            name = f"packs/{self.game}.json"
-            run("git", "add", "--", name)
-            run("git", "commit", "-s", "-m", f"{self.game}: pack of {self.tag}", "--", name)
-            run("git", "push", "origin", "main")
-            log(f"Pushed packs/{self.game}.json")
+        self.release()
+        log(f"Published https://github.com/{REPO}/releases/tag/{self.tag}")
 
     def release(self):
         zipped, sums = zip_path(self.game), DIST / SUMS
@@ -384,7 +350,7 @@ class Plan:
         sums.write_text(f"{self.sha256}  {self.game}.zip\n", encoding="utf-8")
         intro = f"Preview pictures for the asset explorer of OpenRAGE: {self.game}, {self.pictures} pictures."
         outro = "OpenRAGE downloads this pack by itself once the user agrees; there is no need to install it by hand."
-        notes = "\n\n".join(part for part in (intro, self.describes["notes"], outro) if part)
+        notes = "\n\n".join(part for part in (intro, self.notes, outro) if part)
         title = self.tag.replace("-", " ", 1).replace(".", "-")
         target = ["--target", "main", "--title", title, "--notes", notes]
         run("gh", "release", "create", self.tag, str(zipped), str(sums), "-R", REPO, *target)
@@ -447,7 +413,7 @@ def parse(argv):
     parser.add_argument("--only", action="append", default=[], metavar="NAME", help="draw only this asset")
     parser.add_argument("--again", action="store_true", help="draw pictures that are there already again")
     parser.add_argument("--quality", type=int, default=QUALITY, help="lossy WebP quality; 0 keeps the files as drawn")
-    parser.add_argument("--notes", default="", help="what is new, for the release (default: as last time)")
+    parser.add_argument("--notes", default="", help="what is new, for the release")
     parser.add_argument("--dry-run", action="store_true", help="publish: only say what would happen")
     parser.add_argument("--yes", action="store_true", help="publish without asking")
     return parser.parse_args(argv)

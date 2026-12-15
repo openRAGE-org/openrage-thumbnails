@@ -1,7 +1,7 @@
 # Contributing a picture pack
 
 A pack is a zip of preview pictures for one game. Pictures are not committed to
-this repository: a pull request only changes `packs/<game>.json`, which links to
+this repository: a pull request only adds or changes `packs/<game>.json`, which links to
 the zip.
 
 `python3 tools/studio.py` opens a window that does steps 1 and 2 with two buttons.
@@ -48,7 +48,7 @@ Put the zip anywhere it can be downloaded over `https://` without signing in, fo
 
 ## 4. Open a pull request
 
-Change `packs/<game>.json`:
+Add or change `packs/<game>.json`:
 
 ```json
 {

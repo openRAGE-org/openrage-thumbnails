@@ -1,6 +1,0 @@
-{
-  "url": "https://github.com/openRAGE-org/openrage-thumbnails/releases/download/gta5-2026.12.14/gta5.zip",
-  "sha256": "055c6131d56603b914279382797c382ae786a408b12002d9d26891fd410bdb02",
-  "pictures": 2122,
-  "notes": "Vehicles, weapons and peds of GTA V (base game and DLC packs), rendered with openrage-gui --thumbs."
-}

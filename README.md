@@ -23,7 +23,7 @@ newest release of a game that is neither a draft nor a pre-release.
 
 | Path | Purpose |
 |---|---|
-| `packs/<game>.json` | where the current pack of a game can be downloaded, its SHA-256 and picture count |
+| `packs/<game>.json` | only for packs sent as a pull request: where the zip can be downloaded, its SHA-256 and picture count |
 | `tools/studio.py` | draws, packs and publishes: a window, or commands for the terminal |
 | `tools/pack.py` | builds a pack from the pictures `openrage-gui --thumbs` rendered |
 | `tools/check.py` | checks a pack: only 256 × 192 WebP pictures at the right paths |
@@ -59,16 +59,17 @@ python3 tools/studio.py publish           # asks, then publishes
 
 - The pictures are collected in `dist/pictures` (not in git). The first time they
   are taken from the last pack, so only new ones have to be drawn.
-- Publishing creates the release `<game>-<date>` with the zip and its checksum, then
-  changes `packs/<game>.json` to it and pushes that to `main`. It shows this first
-  and does nothing without a yes. A pack that is out already is not published again.
+- Publishing creates the release `<game>-<date>` with the zip and its checksum straight
+  from your computer: nothing is committed and no workflow runs. OpenRAGE takes the
+  newest release of a game. The tool shows what it will do first and does nothing
+  without a yes; a pack that is out already is not published again.
 - Needed: Python 3.9+ (with Tkinter for the window), Pillow, OpenRAGE set up for the
-  game, git, and the [GitHub CLI](https://cli.github.com) signed in with write access.
+  game, and the [GitHub CLI](https://cli.github.com) signed in with write access.
 
 ## Contributing a new or updated pack
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). In short: render, pack, upload the zip
-somewhere, and open a pull request that changes `packs/<game>.json` to point
+somewhere, and open a pull request that adds or changes `packs/<game>.json` to point
 to it. After the merge a maintainer starts the release.
 
 ## Legal
