@@ -9,9 +9,10 @@ fixed order, so the same pictures always give the same file and hash.
     openrage-gui --thumbs /tmp/thumbs
     python3 tools/pack.py /tmp/thumbs --game gta5
 
-With --quality the pictures are written again as lossy WebP first (about a
-fifth of the size, no visible difference at 256 x 192); that needs Pillow
-with WebP support. Without it they go in as they are.
+With --quality the lossless pictures are written again as lossy WebP first
+(about a fifth of the size, no visible difference at 256 x 192); that needs
+Pillow with WebP support. Pictures that are lossy already go in as they are,
+so packing again never makes them worse.
 
 The pack is checked with tools/check.py before it is written.
 """
@@ -30,6 +31,17 @@ import check  # noqa: E402
 STAMP = (2020, 1, 1, 0, 0, 0)
 
 
+def is_lossless(data: bytes) -> bool:
+    """Whether a WebP picture is lossless (has a VP8L chunk)."""
+    at = 12
+    while at + 8 <= len(data):
+        if data[at : at + 4] == b"VP8L":
+            return True
+        at += 8 + int.from_bytes(data[at + 4 : at + 8], "little")
+        at += at % 2
+    return False
+
+
 def lossy(data: bytes, quality: int) -> bytes:
     from PIL import Image
 
@@ -39,6 +51,26 @@ def lossy(data: bytes, quality: int) -> bytes:
     return out.getvalue()
 
 
+def build(source: pathlib.Path, game: str, quality=None, progress=lambda done, total: None):
+    """The pack of the pictures below <source>/<game>: (bytes, number of pictures). Raises check.Bad."""
+    root = source / game
+    pictures = sorted(p for p in root.rglob("*.webp") if p.is_file())
+    if not pictures:
+        raise check.Bad(f"no .webp pictures below {root}")
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as zf:
+        for done, picture in enumerate(pictures, 1):
+            data = picture.read_bytes()
+            if quality is not None and is_lossless(data):
+                data = lossy(data, quality)
+            info = zipfile.ZipInfo(picture.relative_to(source).as_posix().lower(), STAMP)
+            info.external_attr = 0o644 << 16
+            zf.writestr(info, data)
+            progress(done, len(pictures))
+    data = buffer.getvalue()
+    return data, check.check(data, game)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("source", type=pathlib.Path, help="folder written by openrage-gui --thumbs")
@@ -46,24 +78,8 @@ def main() -> int:
     parser.add_argument("--quality", type=int, help="write the pictures again as lossy WebP of this quality (e.g. 85)")
     parser.add_argument("-o", "--output", type=pathlib.Path, help="the zip to write (default: <game>.zip)")
     args = parser.parse_args()
-    root = args.source / args.game
-    pictures = sorted(p for p in root.rglob("*.webp") if p.is_file())
-    if not pictures:
-        print(f"no .webp pictures below {root}", file=sys.stderr)
-        return 1
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as zf:
-        for picture in pictures:
-            name = picture.relative_to(args.source).as_posix().lower()
-            data = picture.read_bytes()
-            if args.quality is not None:
-                data = lossy(data, args.quality)
-            info = zipfile.ZipInfo(name, STAMP)
-            info.external_attr = 0o644 << 16
-            zf.writestr(info, data)
-    data = buffer.getvalue()
     try:
-        count = check.check(data, args.game)
+        data, count = build(args.source, args.game, args.quality)
     except check.Bad as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

@@ -4,6 +4,9 @@ A pack is a zip of preview pictures for one game. Pictures are not committed to
 this repository: a pull request only changes `packs/<game>.json`, which links to
 the zip.
 
+`python3 tools/studio.py` opens a window that does steps 1 and 2 with two buttons.
+The steps below do the same by hand.
+
 ## 1. Render the pictures
 
 You need OpenRAGE built from source (or a release that has `--thumbs`) and the game.
@@ -29,7 +32,8 @@ python3 tools/pack.py /tmp/thumbs --game gta5 --quality 85
 ```
 
 `--quality 85` writes the lossless renders again as lossy WebP, about a fifth
-of the size with no visible difference (needs `pip install pillow`). The script
+of the size with no visible difference (needs `pip install pillow`); pictures from
+an earlier pack stay as they are. The script
 checks the pack, writes `gta5.zip` and prints its SHA-256 and the lines for
 `packs/gta5.json`. The same pictures always give the same zip, so the hash
 shows whether anything changed.
@@ -61,7 +65,10 @@ else. Fix whatever it reports.
 
 ## 5. Release (maintainers)
 
-After merging, start **Actions → Release a pack → Run workflow** with the game
+For a pack you made yourself, `tools/studio.py` publishes directly (see the
+[README](README.md#making-and-publishing-a-pack-maintainers)). For a merged pull request:
+
+Start **Actions → Release a pack → Run workflow** with the game
 key. The workflow downloads the zip again, checks it, and publishes it as release
 `<game>-<date>` with `<game>.zip` and `SHA256SUMS.txt`. OpenRAGE picks it up the
 next time a user who agreed to the download opens the asset explorer.
